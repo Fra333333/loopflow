@@ -1,0 +1,1523 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#f8fafc">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="LoopFlow">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="description" content="Riproduci i tuoi audio in loop organizzati in cartelle anche a schermo spento.">
+  <title>LoopFlow — Audio in Loop & Cartelle</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Stili base per modalità giorno (tema chiaro) e ottimizzazione mobile */
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    /* Nascondi scrollbar orizzontale per le cartelle su mobile ma mantieni lo scroll */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Custom Range Input (Barra progresso e volume in modalità giorno con accento arancione) */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #e2e8f0;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 16px;
+      width: 16px;
+      border-radius: 50%;
+      background: #ea580c;
+      margin-top: -5px;
+      box-shadow: 0 2px 6px rgba(234, 88, 12, 0.35);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+
+    input[type="range"]:active::-webkit-slider-thumb {
+      transform: scale(1.25);
+      background: #c2410c;
+    }
+
+    /* Animazione equalizzatore per traccia attiva */
+    @keyframes eqBar {
+      0%, 100% { height: 4px; }
+      50% { height: 16px; }
+    }
+    .eq-bar-1 { animation: eqBar 0.8s ease-in-out infinite; }
+    .eq-bar-2 { animation: eqBar 0.6s ease-in-out infinite 0.2s; }
+    .eq-bar-3 { animation: eqBar 0.9s ease-in-out infinite 0.4s; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900 pb-48 sm:pb-44">
+
+  <!-- Elemento Audio HTML5 Nativo (Fondamentale per la riproduzione in background su iOS/Android) -->
+  <audio id="native-audio-player" preload="auto" playsinline></audio>
+
+  <!-- HEADER -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 py-3.5 shadow-sm shadow-slate-200/40">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-600 to-orange-500 flex items-center justify-center shadow-md shadow-orange-500/25">
+          <i data-lucide="repeat" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-slate-900 leading-tight">LoopFlow</h1>
+          <p class="text-[11px] text-slate-500 font-medium">Audio in loop &bull; Schermo spento</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <!-- Pulsante Sleep Timer -->
+        <button id="btn-sleep-timer" onclick="openSleepModal()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-orange-50 border border-slate-200 hover:border-orange-200 text-xs font-semibold text-slate-700 transition active:scale-95" title="Timer di spegnimento">
+          <i data-lucide="moon" class="w-4 h-4 text-orange-600"></i>
+          <span id="sleep-timer-label">Timer</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- BARRA NAVIGAZIONE CARTELLE / SEZIONI -->
+  <section class="bg-white border-b border-slate-200 py-3 px-4">
+    <div class="max-w-3xl mx-auto">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+          <i data-lucide="folder" class="w-3.5 h-3.5 text-orange-600"></i> Le tue Cartelle
+        </span>
+        <button onclick="openFolderModal('create')" class="text-xs font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-1 py-1 px-2.5 rounded-lg hover:bg-orange-50 transition">
+          <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i> Nuova Cartella
+        </button>
+      </div>
+
+      <!-- Lista orizzontale scorrevole delle cartelle -->
+      <div id="folders-container" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+        <!-- Popolato dinamicamente via JS -->
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTENUTO PRINCIPALE: TRACCE DELLA CARTELLA CORRENTE -->
+  <main class="flex-1 max-w-3xl w-full mx-auto px-4 py-5">
+    
+    <!-- Intestazione Cartella Attiva + Azioni -->
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+      <div class="flex items-center gap-2">
+        <h2 id="current-folder-title" class="text-xl font-bold text-slate-900">Cartella</h2>
+        <button onclick="openFolderModal('rename')" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 transition" title="Rinomina cartella">
+          <i data-lucide="pencil" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-delete-folder" onclick="confirmDeleteFolder()" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition" title="Elimina cartella">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </button>
+        <span id="current-folder-stats" class="text-xs font-medium text-slate-500 ml-1">0 file</span>
+      </div>
+
+      <!-- Pulsante Carica Audio dal Dispositivo & Google Drive -->
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="file" id="audio-file-input" accept="audio/*" multiple class="hidden" onchange="handleFileUpload(event)">
+        <button onclick="openDriveModal()" class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-orange-50/70 border border-slate-200 hover:border-orange-200 text-slate-700 text-sm font-medium shadow-sm transition active:scale-95" title="Collega o importa da Google Drive">
+          <i data-lucide="cloud" class="w-4 h-4 text-orange-500"></i>
+          <span>Google Drive</span>
+        </button>
+        <button onclick="document.getElementById('audio-file-input').click()" class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium shadow-md shadow-orange-600/20 transition active:scale-95">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Aggiungi Audio</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Indicatore di caricamento file -->
+    <div id="upload-progress" class="hidden mb-4 p-3.5 rounded-xl bg-orange-50 border border-orange-200 flex items-center gap-3 text-sm text-orange-800">
+      <i data-lucide="loader-2" class="w-5 h-5 animate-spin text-orange-600"></i>
+      <span id="upload-progress-text">Salvataggio file audio nel dispositivo in corso...</span>
+    </div>
+
+    <!-- Lista Tracce Audio -->
+    <div id="tracks-list" class="space-y-2.5">
+      <!-- Popolato dinamicamente via JS -->
+    </div>
+
+  </main>
+
+  <!-- PLAYER FISSO IN BASSO (BOTTOM BAR) -->
+  <footer class="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-xl border-t border-slate-200 shadow-[0_-8px_30px_rgba(15,23,42,0.06)] px-4 pt-3 pb-4 sm:pb-5">
+    <div class="max-w-3xl mx-auto relative">
+
+      <!-- Popover Menu Velocità di Riproduzione -->
+      <div id="speed-popover" class="hidden absolute bottom-full right-0 sm:right-24 mb-3 bg-white border border-orange-200 rounded-2xl shadow-xl shadow-slate-900/10 p-2 z-50 w-56">
+        <div class="px-2.5 py-1.5 border-b border-slate-100 flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Velocità Audio</span>
+          <button onclick="setPlaybackSpeed(1)" class="text-[11px] font-semibold text-orange-600 hover:text-orange-700">Reset 1x</button>
+        </div>
+        <div id="speed-options-grid" class="grid grid-cols-4 gap-1.5 pt-2">
+          <!-- Popolato dinamicamente con 0.5x, 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x -->
+        </div>
+      </div>
+      
+      <!-- Barra di avanzamento (Seek) -->
+      <div class="flex items-center gap-3 mb-2.5">
+        <span id="time-current" class="text-[11px] font-mono font-medium text-slate-500 w-10 text-right">0:00</span>
+        <input type="range" id="seek-bar" value="0" min="0" max="100" step="0.1" class="flex-1 h-2">
+        <span id="time-total" class="text-[11px] font-mono font-medium text-slate-500 w-10">0:00</span>
+      </div>
+
+      <!-- Info Traccia + Controlli Principali -->
+      <div class="flex items-center justify-between gap-2 sm:gap-3">
+        
+        <!-- Dettagli brano in riproduzione -->
+        <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <div id="player-disc" class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 text-orange-600 transition-colors">
+            <i data-lucide="music" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <h3 id="player-track-title" class="text-xs sm:text-sm font-semibold text-slate-900 truncate">Nessun audio selezionato</h3>
+            <p id="player-folder-name" class="text-[11px] sm:text-xs text-slate-500 truncate">Seleziona un brano per iniziare</p>
+          </div>
+        </div>
+
+        <!-- Pulsanti Controllo Riproduzione + Velocità -->
+        <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+          <!-- Bottone Modalità Loop -->
+          <button id="btn-loop-mode" onclick="cycleLoopMode()" class="p-2 sm:p-2.5 rounded-xl bg-orange-50 text-orange-600 border border-orange-200 hover:bg-orange-100 transition active:scale-95 relative flex items-center" title="Modalità Loop">
+            <i id="icon-loop-mode" data-lucide="repeat-1" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+            <span id="badge-loop-text" class="hidden md:inline-block ml-1 text-[11px] font-semibold">Singolo</span>
+          </button>
+
+          <!-- Precedente -->
+          <button onclick="playPrevious()" class="p-2 sm:p-2.5 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition active:scale-95" title="Traccia Precedente">
+            <i data-lucide="skip-back" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+          </button>
+
+          <!-- Play / Pausa -->
+          <button id="btn-play-pause" onclick="togglePlayPause()" class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white flex items-center justify-center shadow-lg shadow-orange-600/25 transition active:scale-95" title="Play / Pausa">
+            <i id="icon-play-pause" data-lucide="play" class="w-5 h-5 sm:w-6 sm:h-6 fill-current ml-0.5"></i>
+          </button>
+
+          <!-- Successiva -->
+          <button onclick="playNext()" class="p-2 sm:p-2.5 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition active:scale-95" title="Traccia Successiva">
+            <i data-lucide="skip-forward" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+          </button>
+
+          <!-- Selettore Velocità (Cicla al tocco oppure apre menu con pressione lunga / icona freccia) -->
+          <div class="flex items-center rounded-xl border border-orange-200 bg-orange-50/90 overflow-hidden shadow-xs">
+            <button id="btn-speed-cycle" onclick="cyclePlaybackSpeed()" class="px-2.5 py-2 text-xs font-bold text-orange-700 hover:bg-orange-100 transition active:scale-95 min-w-[46px] text-center" title="Tocca per cambiare velocità">
+              1x
+            </button>
+            <button id="btn-speed-menu" onclick="toggleSpeedPopover(event)" class="px-1.5 py-2 text-orange-600 hover:bg-orange-100 border-l border-orange-200/80 transition" title="Scegli velocità dal menu">
+              <i data-lucide="chevron-up" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Controllo Volume (Visibile su Tablet/Desktop) -->
+        <div class="hidden sm:flex items-center gap-2 w-24 md:w-28 shrink-0 pl-2 border-l border-slate-200">
+          <button onclick="toggleMute()" class="text-slate-500 hover:text-slate-900">
+            <i id="icon-volume" data-lucide="volume-2" class="w-4 h-4"></i>
+          </button>
+          <input type="range" id="volume-bar" value="1" min="0" max="1" step="0.02" class="w-full">
+        </div>
+
+      </div>
+    </div>
+  </footer>
+
+  <!-- ================= MODALI PERSONALIZZATI (NO ALERT/CONFIRM) ================= -->
+
+  <!-- 1. Modale Crea / Rinomina Cartella -->
+  <div id="modal-folder" class="fixed inset-0 z-50 hidden bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 shadow-2xl">
+      <h3 id="modal-folder-title" class="text-lg font-bold text-slate-900 mb-1">Nuova Cartella</h3>
+      <p class="text-xs text-slate-500 mb-4">Organizza i tuoi audio in sezioni tematiche (es. Meditazione, Studio, Pioggia).</p>
+      
+      <input type="text" id="input-folder-name" placeholder="Nome della cartella..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:bg-white mb-4">
+      
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('modal-folder')" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">Annulla</button>
+        <button onclick="saveFolderModal()" class="px-4 py-2 rounded-xl text-sm font-medium bg-orange-600 hover:bg-orange-700 text-white shadow-sm transition">Salva</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Modale Rinomina Traccia -->
+  <div id="modal-rename-track" class="fixed inset-0 z-50 hidden bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 shadow-2xl">
+      <h3 class="text-lg font-bold text-slate-900 mb-1">Rinomina Audio</h3>
+      <p class="text-xs text-slate-500 mb-4">Modifica il titolo visualizzato nella lista e nella schermata di blocco.</p>
+      
+      <input type="text" id="input-track-name" placeholder="Titolo dell'audio..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:bg-white mb-4">
+      
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('modal-rename-track')" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">Annulla</button>
+        <button onclick="saveTrackRename()" class="px-4 py-2 rounded-xl text-sm font-medium bg-orange-600 hover:bg-orange-700 text-white shadow-sm transition">Salva</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Modale Conferma Eliminazione -->
+  <div id="modal-confirm" class="fixed inset-0 z-50 hidden bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+      <div class="w-10 h-10 rounded-full bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center mb-3">
+        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+      </div>
+      <h3 id="modal-confirm-title" class="text-base font-bold text-slate-900 mb-1">Conferma eliminazione</h3>
+      <p id="modal-confirm-desc" class="text-xs text-slate-500 mb-5">Sei sicuro di voler procedere? L'operazione non è reversibile.</p>
+      
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('modal-confirm')" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">Annulla</button>
+        <button id="btn-confirm-action" class="px-4 py-2 rounded-xl text-sm font-medium bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition">Elimina</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Modale Sleep Timer -->
+  <div id="modal-sleep" class="fixed inset-0 z-50 hidden bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="moon" class="w-5 h-5 text-orange-600"></i> Sleep Timer
+        </h3>
+        <button onclick="closeModal('modal-sleep')" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <p class="text-xs text-slate-500 mb-4">Metti automaticamente in pausa la riproduzione allo scadere del tempo (ideale per dormire a schermo spento).</p>
+      
+      <div class="grid grid-cols-2 gap-2.5 mb-4">
+        <button onclick="setSleepTimer(15)" class="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-orange-600 hover:text-white text-sm font-semibold text-slate-800 transition">15 minuti</button>
+        <button onclick="setSleepTimer(30)" class="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-orange-600 hover:text-white text-sm font-semibold text-slate-800 transition">30 minuti</button>
+        <button onclick="setSleepTimer(45)" class="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-orange-600 hover:text-white text-sm font-semibold text-slate-800 transition">45 minuti</button>
+        <button onclick="setSleepTimer(60)" class="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-orange-600 hover:text-white text-sm font-semibold text-slate-800 transition">60 minuti</button>
+      </div>
+
+      <button onclick="setSleepTimer(0)" class="w-full py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold border border-rose-200 transition">
+        Disattiva Timer
+      </button>
+    </div>
+  </div>
+
+  <!-- 5. Modale Collegamento Google Drive -->
+  <div id="modal-drive" class="fixed inset-0 z-50 hidden bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 shadow-2xl max-h-[88vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="cloud" class="w-5 h-5 text-orange-500"></i> Collega Audio da Google Drive
+        </h3>
+        <button onclick="closeModal('modal-drive')" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="space-y-4 text-xs text-slate-600">
+        <!-- Opzione 1: Selettore nativo Android/iOS (Metodo più affidabile per file privati) -->
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+          <h4 class="font-semibold text-slate-900 text-sm mb-1 flex items-center gap-1.5">
+            <span class="w-5 h-5 rounded-full bg-orange-600 text-white text-[11px] flex items-center justify-center">1</span>
+            Importa direttamente dall'App Drive (Consigliato)
+          </h4>
+          <p class="text-slate-500 mb-3 leading-relaxed">
+            Funziona anche con i file privati senza dover cambiare permessi: apri il selettore file e scegli <strong>Drive</strong> dal menu del telefono. L'audio verrà salvato offline nella cartella corrente.
+          </p>
+          <button onclick="closeModal('modal-drive'); document.getElementById('audio-file-input').click();" class="w-full py-2.5 px-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-semibold flex items-center justify-center gap-2 shadow-sm transition">
+            <i data-lucide="folder-search" class="w-4 h-4"></i> Scegli file da Google Drive
+          </button>
+        </div>
+
+        <!-- Opzione 2: Link di condivisione Google Drive -->
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+          <h4 class="font-semibold text-slate-900 text-sm mb-1 flex items-center gap-1.5">
+            <span class="w-5 h-5 rounded-full bg-amber-600 text-white text-[11px] flex items-center justify-center">2</span>
+            Collega tramite Link Condiviso
+          </h4>
+          <p class="text-slate-500 mb-3 leading-relaxed">
+            Su Google Drive tocca i 3 puntini sull'audio &rarr; <strong>Condividi / Gestisci accesso</strong> &rarr; imposta su <em>"Chiunque abbia il link"</em>, copia il link e incollalo qui sotto:
+          </p>
+
+          <div class="space-y-2.5">
+            <input type="text" id="input-drive-title" placeholder="Titolo dell'audio (es. Pioggia Notturna)" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-900 text-xs focus:outline-none focus:border-orange-500">
+            <input type="url" id="input-drive-url" placeholder="Incolla qui il link https://drive.google.com/file/d/..." class="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-900 text-xs focus:outline-none focus:border-orange-500">
+            <button onclick="importFromDriveLink()" class="w-full py-2.5 px-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold flex items-center justify-center gap-2 shadow-sm transition">
+              <i data-lucide="link" class="w-4 h-4"></i> Scarica e Collega nella Cartella
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICA -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-300 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-orange-400"></i>
+    <span id="toast-msg">Operazione completata</span>
+  </div>
+
+  <!-- ================= LOGICA APPLICAZIONE ================= -->
+  <script>
+    /**
+     * 1. CONFIGURAZIONE ICONA E MANIFEST (Senza prompt di installazione nell'UI)
+     */
+    (function setupAppMetadata() {
+      const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#ea580c"/><path d="M352 160l64 64-64 64M160 352l-64-64 64-64" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M96 288v-32a96 96 0 0 1 96-96h224M416 224v32a96 96 0 0 1-96 96H96" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+      const iconUrl = 'data:image/svg+xml;base64,' + btoa(svgIcon);
+
+      const appleIcon = document.createElement('link');
+      appleIcon.rel = 'apple-touch-icon';
+      appleIcon.href = iconUrl;
+      document.head.appendChild(appleIcon);
+
+      const manifest = {
+        name: "LoopFlow - Audio in Loop & Cartelle",
+        short_name: "LoopFlow",
+        description: "Lettore audio in loop organizzato in cartelle con supporto per ascolto a schermo spento.",
+        start_url: window.location.href,
+        display: "standalone",
+        background_color: "#f8fafc",
+        theme_color: "#f8fafc",
+        icons: [
+          { src: iconUrl, sizes: "192x192", type: "image/svg+xml", purpose: "any maskable" },
+          { src: iconUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }
+        ]
+      };
+
+      const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+      const manifestUrl = URL.createObjectURL(manifestBlob);
+      const link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = manifestUrl;
+      document.head.appendChild(link);
+    })();
+
+    /**
+     * 2. STATO GLOBALE & INDEXEDDB SETUP
+     */
+    const DB_NAME = 'LoopFlowDB';
+    const DB_VERSION = 1;
+    let db = null;
+
+    const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+
+    let state = {
+      folders: [],
+      tracks: [], // Tracce della cartella selezionata
+      activeFolderId: null,
+      playingTrackId: null,
+      playingFolderId: null,
+      playingPlaylist: [], // Copia delle tracce della cartella in riproduzione
+      loopMode: 'single', // 'single' (Loop 1), 'folder' (Loop Cartella), 'none' (Nessun loop)
+      playbackSpeed: 1, // Velocità di riproduzione persistente
+      isPlaying: false,
+      currentObjectUrl: null,
+      sleepTimerId: null,
+      sleepEndTime: null,
+      sleepIntervalDisplay: null,
+      modalMode: 'create',
+      trackToRenameId: null
+    };
+
+    const audioEl = document.getElementById('native-audio-player');
+
+    // Inizializzazione Database IndexedDB
+    function initDB() {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+        request.onupgradeneeded = (e) => {
+          const database = e.target.result;
+          if (!database.objectStoreNames.contains('folders')) {
+            database.createObjectStore('folders', { keyPath: 'id' });
+          }
+          if (!database.objectStoreNames.contains('tracks')) {
+            const trackStore = database.createObjectStore('tracks', { keyPath: 'id' });
+            trackStore.createIndex('folderId', 'folderId', { unique: false });
+          }
+        };
+
+        request.onsuccess = (e) => {
+          db = e.target.result;
+          resolve(db);
+        };
+
+        request.onerror = (e) => {
+          console.error("Errore apertura IndexedDB:", e);
+          reject(e);
+        };
+      });
+    }
+
+    // Helper generici IndexedDB
+    function dbGetAll(storeName) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const store = tx.objectStore(storeName);
+        const req = store.getAll();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function dbGetTracksByFolder(folderId) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('tracks', 'readonly');
+        const store = tx.objectStore('tracks');
+        const index = store.index('folderId');
+        const req = index.getAll(folderId);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function dbPut(storeName, item) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        const req = store.put(item);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function dbDelete(storeName, key) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        const req = store.delete(key);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    /**
+     * 3. GENERAZIONE AUDIO DI ESEMPIO (WAV SYNTHESIS) ALLA PRIMA APERTURA
+     */
+    function createSynthesizedWavBlob(type, durationSec = 8) {
+      const sampleRate = 22050;
+      const numSamples = sampleRate * durationSec;
+      const buffer = new ArrayBuffer(44 + numSamples * 2);
+      const view = new DataView(buffer);
+
+      const writeString = (offset, string) => {
+        for (let i = 0; i < string.length; i++) {
+          view.setUint8(offset + i, string.charCodeAt(i));
+        }
+      };
+
+      writeString(0, 'RIFF');
+      view.setUint32(4, 36 + numSamples * 2, true);
+      writeString(8, 'WAVE');
+      writeString(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeString(36, 'data');
+      view.setUint32(40, numSamples * 2, true);
+
+      let lastOut = 0.0;
+      for (let i = 0; i < numSamples; i++) {
+        const t = i / sampleRate;
+        let env = 1.0;
+        const fadeSamples = sampleRate * 0.2;
+        if (i < fadeSamples) env = i / fadeSamples;
+        else if (i > numSamples - fadeSamples) env = (numSamples - i) / fadeSamples;
+
+        let sample = 0;
+        if (type === 'rain') {
+          const white = Math.random() * 2 - 1;
+          lastOut = (lastOut + (0.04 * white)) / 1.04;
+          sample = lastOut * 2.5;
+        } else if (type === '432hz') {
+          const mod = 0.7 + 0.3 * Math.sin(2 * Math.PI * 0.25 * t);
+          sample = (Math.sin(2 * Math.PI * 432 * t) * 0.35 + Math.sin(2 * Math.PI * 216 * t) * 0.45) * mod;
+        } else {
+          const pulse = 0.6 + 0.4 * Math.sin(2 * Math.PI * 0.5 * t);
+          sample = (Math.sin(2 * Math.PI * 288 * t) * 0.4 + Math.sin(2 * Math.PI * 292 * t) * 0.4) * pulse;
+        }
+
+        const clamped = Math.max(-1, Math.min(1, sample * env * 0.6));
+        view.setInt16(44 + i * 2, clamped * 0x7FFF, true);
+      }
+
+      return new Blob([view], { type: 'audio/wav' });
+    }
+
+    async function seedInitialDataIfEmpty() {
+      const folders = await dbGetAll('folders');
+      if (folders.length === 0) {
+        const f1 = { id: 'folder_relax', name: 'Relax & Sonno', createdAt: Date.now() };
+        const f2 = { id: 'folder_focus', name: 'Studio & Focus', createdAt: Date.now() + 1 };
+        await dbPut('folders', f1);
+        await dbPut('folders', f2);
+
+        const rainBlob = createSynthesizedWavBlob('rain', 10);
+        const waveBlob = createSynthesizedWavBlob('432hz', 8);
+        const thetaBlob = createSynthesizedWavBlob('theta', 8);
+
+        await dbPut('tracks', {
+          id: 'track_demo_1',
+          folderId: f1.id,
+          name: 'Pioggia Rilassante (Demo Loop)',
+          duration: 10,
+          blob: rainBlob,
+          createdAt: Date.now()
+        });
+
+        await dbPut('tracks', {
+          id: 'track_demo_2',
+          folderId: f1.id,
+          name: 'Frequenza 432Hz Armonia (Demo)',
+          duration: 8,
+          blob: waveBlob,
+          createdAt: Date.now() + 1
+        });
+
+        await dbPut('tracks', {
+          id: 'track_demo_3',
+          folderId: f2.id,
+          name: 'Onda Binaurale Concentrazione (Demo)',
+          duration: 8,
+          blob: thetaBlob,
+          createdAt: Date.now() + 2
+        });
+      }
+    }
+
+    /**
+     * 4. GESTIONE CARTELLE E RENDERING UI
+     */
+    async function loadFolders() {
+      const allFolders = await dbGetAll('folders');
+      state.folders = allFolders.sort((a, b) => a.createdAt - b.createdAt);
+
+      if (!state.activeFolderId || !state.folders.find(f => f.id === state.activeFolderId)) {
+        state.activeFolderId = state.folders[0]?.id || null;
+      }
+
+      renderFolders();
+      if (state.activeFolderId) {
+        await loadTracksForActiveFolder();
+      }
+    }
+
+    function renderFolders() {
+      const container = document.getElementById('folders-container');
+      container.innerHTML = '';
+
+      state.folders.forEach(folder => {
+        const isActive = folder.id === state.activeFolderId;
+        const btn = document.createElement('button');
+        btn.className = `flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition shrink-0 ${
+          isActive
+            ? 'bg-orange-600 text-white shadow-md shadow-orange-600/20'
+            : 'bg-slate-100 text-slate-700 hover:bg-orange-50 hover:text-orange-700 border border-slate-200/80'
+        }`;
+        btn.onclick = () => selectFolder(folder.id);
+        btn.innerHTML = `
+          <i data-lucide="${isActive ? 'folder-open' : 'folder'}" class="w-3.5 h-3.5"></i>
+          <span>${escapeHTML(folder.name)}</span>
+        `;
+        container.appendChild(btn);
+      });
+
+      const currentFolder = state.folders.find(f => f.id === state.activeFolderId);
+      if (currentFolder) {
+        document.getElementById('current-folder-title').textContent = currentFolder.name;
+      }
+
+      const delBtn = document.getElementById('btn-delete-folder');
+      if (state.folders.length <= 1) {
+        delBtn.classList.add('hidden');
+      } else {
+        delBtn.classList.remove('hidden');
+      }
+
+      lucide.createIcons();
+    }
+
+    async function selectFolder(folderId) {
+      state.activeFolderId = folderId;
+      renderFolders();
+      await loadTracksForActiveFolder();
+    }
+
+    async function loadTracksForActiveFolder() {
+      const tracks = await dbGetTracksByFolder(state.activeFolderId);
+      state.tracks = tracks.sort((a, b) => a.createdAt - b.createdAt);
+      
+      if (state.playingFolderId === state.activeFolderId) {
+        state.playingPlaylist = [...state.tracks];
+      }
+
+      renderTracks();
+    }
+
+    function renderTracks() {
+      const list = document.getElementById('tracks-list');
+      const stats = document.getElementById('current-folder-stats');
+      stats.textContent = `${state.tracks.length} ${state.tracks.length === 1 ? 'file audio' : 'file audio'}`;
+
+      if (state.tracks.length === 0) {
+        list.innerHTML = `
+          <div class="text-center py-12 px-4 rounded-2xl border border-dashed border-slate-300 bg-white">
+            <div class="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="music-2" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-sm font-semibold text-slate-900 mb-1">Cartella vuota</h3>
+            <p class="text-xs text-slate-500 max-w-xs mx-auto mb-4">Carica uno o più file audio dal tuo telefono o computer per ascoltarli in loop.</p>
+            <button onclick="document.getElementById('audio-file-input').click()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-semibold transition">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i> Seleziona file audio
+            </button>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      list.innerHTML = '';
+      state.tracks.forEach((track, index) => {
+        const isCurrent = track.id === state.playingTrackId;
+        const isPlayingThis = isCurrent && state.isPlaying;
+
+        const card = document.createElement('div');
+        card.className = `group flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition cursor-pointer ${
+          isCurrent
+            ? 'bg-orange-50/85 border-orange-300 shadow-sm shadow-orange-500/10'
+            : 'bg-white hover:bg-slate-50/90 border-slate-200 shadow-sm shadow-slate-200/40'
+        }`;
+
+        card.onclick = (e) => {
+          if (e.target.closest('button')) return;
+          if (isCurrent) {
+            togglePlayPause();
+          } else {
+            playTrack(track.id, state.activeFolderId);
+          }
+        };
+
+        card.innerHTML = `
+          <div class="flex items-center gap-3.5 min-w-0 flex-1">
+            <!-- Numero o Equalizzatore -->
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+              isCurrent ? 'bg-orange-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 group-hover:bg-orange-100/70 group-hover:text-orange-700'
+            }">
+              ${
+                isPlayingThis
+                  ? `<div class="flex items-end gap-0.5 h-4">
+                       <span class="w-1 bg-white rounded-full eq-bar-1"></span>
+                       <span class="w-1 bg-white rounded-full eq-bar-2"></span>
+                       <span class="w-1 bg-white rounded-full eq-bar-3"></span>
+                     </div>`
+                  : `<span class="text-xs font-bold">${index + 1}</span>`
+              }
+            </div>
+
+            <div class="min-w-0 flex-1">
+              <h4 class="text-sm font-semibold truncate ${isCurrent ? 'text-orange-700' : 'text-slate-900'}">
+                ${escapeHTML(track.name)}
+              </h4>
+              <div class="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                <span>${formatTime(track.duration || 0)}</span>
+                ${isCurrent ? '<span class="text-orange-600 font-semibold">&bull; In riproduzione</span>' : ''}
+              </div>
+            </div>
+          </div>
+
+          <!-- Azioni Traccia (Rinomina / Elimina) -->
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="openRenameTrackModal('${track.id}', '${escapeAttr(track.name)}')" class="p-2 rounded-xl text-slate-400 hover:text-slate-900 hover:bg-slate-200/70 transition" title="Rinomina audio">
+              <i data-lucide="pencil" class="w-4 h-4"></i>
+            </button>
+            <button onclick="confirmDeleteTrack('${track.id}', '${escapeAttr(track.name)}')" class="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Elimina audio">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        `;
+
+        list.appendChild(card);
+      });
+
+      lucide.createIcons();
+    }
+
+    /**
+     * 5. UPLOAD FILE AUDIO DAL DISPOSITIVO E SALVATAGGIO IN INDEXEDDB
+     */
+    async function handleFileUpload(event) {
+      const files = Array.from(event.target.files);
+      if (!files.length || !state.activeFolderId) return;
+
+      const progressEl = document.getElementById('upload-progress');
+      const progressText = document.getElementById('upload-progress-text');
+      progressEl.classList.remove('hidden');
+
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          progressText.textContent = `Salvataggio (${i + 1}/${files.length}): ${file.name}...`;
+
+          const duration = await getAudioDuration(file);
+          const cleanName = file.name.replace(/\.[^/.]+$/, "");
+
+          const trackObj = {
+            id: 'track_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+            folderId: state.activeFolderId,
+            name: cleanName,
+            duration: duration,
+            blob: file,
+            createdAt: Date.now() + i
+          };
+
+          await dbPut('tracks', trackObj);
+        }
+
+        await loadTracksForActiveFolder();
+        applyPlaybackSpeed();
+        showToast(`${files.length} ${files.length === 1 ? 'audio aggiunto' : 'audio aggiunti'} con successo`);
+      } catch (err) {
+        console.error("Errore salvataggio file:", err);
+        showToast("Errore durante il salvataggio del file");
+      } finally {
+        progressEl.classList.add('hidden');
+        event.target.value = '';
+      }
+    }
+
+    function getAudioDuration(fileBlob) {
+      return new Promise((resolve) => {
+        const tempAudio = document.createElement('audio');
+        const url = URL.createObjectURL(fileBlob);
+        tempAudio.preload = 'metadata';
+        tempAudio.onloadedmetadata = () => {
+          URL.revokeObjectURL(url);
+          resolve(isFinite(tempAudio.duration) ? tempAudio.duration : 0);
+        };
+        tempAudio.onerror = () => {
+          URL.revokeObjectURL(url);
+          resolve(0);
+        };
+        tempAudio.src = url;
+      });
+    }
+
+    /**
+     * 6. VELOCITÀ DI RIPRODUZIONE (0.5x, 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x)
+     */
+    function initSpeedControls() {
+      const grid = document.getElementById('speed-options-grid');
+      grid.innerHTML = '';
+
+      PLAYBACK_SPEEDS.forEach(speed => {
+        const btn = document.createElement('button');
+        btn.id = `speed-opt-${String(speed).replace('.', '_')}`;
+        btn.textContent = `${speed}x`;
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          setPlaybackSpeed(speed);
+          document.getElementById('speed-popover').classList.add('hidden');
+        };
+        grid.appendChild(btn);
+      });
+
+      updateSpeedUI();
+    }
+
+    function applyPlaybackSpeed() {
+      audioEl.defaultPlaybackRate = state.playbackSpeed;
+      audioEl.playbackRate = state.playbackSpeed;
+
+      if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession && !isNaN(audioEl.duration) && audioEl.duration > 0) {
+        try {
+          navigator.mediaSession.setPositionState({
+            duration: audioEl.duration,
+            playbackRate: state.playbackSpeed,
+            position: audioEl.currentTime
+          });
+        } catch (e) {}
+      }
+    }
+
+    function setPlaybackSpeed(speed) {
+      if (!PLAYBACK_SPEEDS.includes(speed)) return;
+      state.playbackSpeed = speed;
+      applyPlaybackSpeed();
+      updateSpeedUI();
+      showToast(`Velocità impostata a ${speed}x`);
+    }
+
+    function cyclePlaybackSpeed() {
+      const currentIdx = PLAYBACK_SPEEDS.indexOf(state.playbackSpeed);
+      const nextIdx = (currentIdx + 1) % PLAYBACK_SPEEDS.length;
+      setPlaybackSpeed(PLAYBACK_SPEEDS[nextIdx]);
+    }
+
+    function toggleSpeedPopover(event) {
+      if (event) event.stopPropagation();
+      const popover = document.getElementById('speed-popover');
+      popover.classList.toggle('hidden');
+      updateSpeedUI();
+    }
+
+    function updateSpeedUI() {
+      const cycleBtn = document.getElementById('btn-speed-cycle');
+      if (cycleBtn) {
+        cycleBtn.textContent = `${state.playbackSpeed}x`;
+      }
+
+      PLAYBACK_SPEEDS.forEach(speed => {
+        const optBtn = document.getElementById(`speed-opt-${String(speed).replace('.', '_')}`);
+        if (!optBtn) return;
+        const isSelected = speed === state.playbackSpeed;
+        optBtn.className = `py-2 px-1 rounded-xl text-xs font-bold transition ${
+          isSelected
+            ? 'bg-orange-600 text-white shadow-sm'
+            : 'bg-slate-100 text-slate-700 hover:bg-orange-50 hover:text-orange-700'
+        }`;
+      });
+    }
+
+    // Chiudi popover velocità se si tocca fuori
+    document.addEventListener('click', (e) => {
+      const popover = document.getElementById('speed-popover');
+      const menuBtn = document.getElementById('btn-speed-menu');
+      if (popover && !popover.classList.contains('hidden') && !popover.contains(e.target) && !menuBtn.contains(e.target)) {
+        popover.classList.add('hidden');
+      }
+    });
+
+    /**
+     * 7. MOTORE DI RIPRODUZIONE AUDIO, LOOP E MEDIA SESSION API (SCHERMO SPENTO)
+     */
+    async function playTrack(trackId, folderId) {
+      try {
+        const folderTracks = await dbGetTracksByFolder(folderId);
+        state.playingPlaylist = folderTracks.sort((a, b) => a.createdAt - b.createdAt);
+        state.playingFolderId = folderId;
+
+        const track = state.playingPlaylist.find(t => t.id === trackId);
+        if (!track) return;
+
+        if (state.currentObjectUrl) {
+          URL.revokeObjectURL(state.currentObjectUrl);
+          state.currentObjectUrl = null;
+        }
+
+        if (track.blob) {
+          state.currentObjectUrl = URL.createObjectURL(track.blob);
+          audioEl.src = state.currentObjectUrl;
+        } else if (track.remoteUrl) {
+          audioEl.src = track.remoteUrl;
+        } else {
+          showToast("Sorgente audio non valida");
+          return;
+        }
+
+        state.playingTrackId = track.id;
+
+        // Imposta il loop nativo HTML5 se siamo in modalità 'single'
+        audioEl.loop = (state.loopMode === 'single');
+        applyPlaybackSpeed();
+
+        await audioEl.play();
+        applyPlaybackSpeed();
+        state.isPlaying = true;
+
+        updatePlayerUI(track);
+        updateMediaSession(track);
+        renderTracks();
+      } catch (err) {
+        console.error("Errore riproduzione:", err);
+        showToast("Impossibile avviare la riproduzione (verifica i permessi del link Drive)");
+      }
+    }
+
+    function togglePlayPause() {
+      if (!state.playingTrackId) {
+        if (state.tracks.length > 0) {
+          playTrack(state.tracks[0].id, state.activeFolderId);
+        } else {
+          showToast("Aggiungi prima un file audio");
+        }
+        return;
+      }
+
+      if (audioEl.paused) {
+        applyPlaybackSpeed();
+        audioEl.play();
+      } else {
+        audioEl.pause();
+      }
+    }
+
+    function playNext() {
+      if (!state.playingPlaylist.length) return;
+      const idx = state.playingPlaylist.findIndex(t => t.id === state.playingTrackId);
+      const nextIdx = (idx + 1) % state.playingPlaylist.length;
+      playTrack(state.playingPlaylist[nextIdx].id, state.playingFolderId);
+    }
+
+    function playPrevious() {
+      if (!state.playingPlaylist.length) return;
+      if (audioEl.currentTime > 3) {
+        audioEl.currentTime = 0;
+        return;
+      }
+      const idx = state.playingPlaylist.findIndex(t => t.id === state.playingTrackId);
+      const prevIdx = (idx - 1 + state.playingPlaylist.length) % state.playingPlaylist.length;
+      playTrack(state.playingPlaylist[prevIdx].id, state.playingFolderId);
+    }
+
+    function cycleLoopMode() {
+      const modes = ['single', 'folder', 'none'];
+      const nextIndex = (modes.indexOf(state.loopMode) + 1) % modes.length;
+      state.loopMode = modes[nextIndex];
+
+      audioEl.loop = (state.loopMode === 'single');
+
+      const btn = document.getElementById('btn-loop-mode');
+      const icon = document.getElementById('icon-loop-mode');
+      const badge = document.getElementById('badge-loop-text');
+
+      if (state.loopMode === 'single') {
+        btn.className = "p-2 sm:p-2.5 rounded-xl bg-orange-50 text-orange-600 border border-orange-200 hover:bg-orange-100 transition active:scale-95 relative flex items-center";
+        icon.setAttribute('data-lucide', 'repeat-1');
+        badge.textContent = 'Singolo';
+        showToast("Loop Singola Traccia attivo");
+      } else if (state.loopMode === 'folder') {
+        btn.className = "p-2 sm:p-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 relative flex items-center";
+        icon.setAttribute('data-lucide', 'repeat');
+        badge.textContent = 'Cartella';
+        showToast("Loop Intera Cartella attivo");
+      } else {
+        btn.className = "p-2 sm:p-2.5 rounded-xl bg-slate-100 text-slate-500 border border-slate-200 hover:text-slate-900 transition active:scale-95 relative flex items-center";
+        icon.setAttribute('data-lucide', 'arrow-right');
+        badge.textContent = 'Off';
+        showToast("Loop disattivato");
+      }
+
+      lucide.createIcons();
+    }
+
+    // Eventi nativi dell'elemento <audio>
+    audioEl.addEventListener('loadedmetadata', () => {
+      applyPlaybackSpeed();
+    });
+
+    audioEl.addEventListener('play', () => {
+      state.isPlaying = true;
+      applyPlaybackSpeed();
+      updatePlayPauseButton();
+      renderTracks();
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'playing';
+      }
+    });
+
+    audioEl.addEventListener('pause', () => {
+      state.isPlaying = false;
+      updatePlayPauseButton();
+      renderTracks();
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'paused';
+      }
+    });
+
+    audioEl.addEventListener('ended', () => {
+      if (state.loopMode === 'single') {
+        audioEl.currentTime = 0;
+        applyPlaybackSpeed();
+        audioEl.play();
+      } else if (state.loopMode === 'folder') {
+        playNext();
+      } else {
+        const idx = state.playingPlaylist.findIndex(t => t.id === state.playingTrackId);
+        if (idx < state.playingPlaylist.length - 1) {
+          playNext();
+        } else {
+          state.isPlaying = false;
+          updatePlayPauseButton();
+          renderTracks();
+        }
+      }
+    });
+
+    // Aggiornamento barra progresso e posizione MediaSession (anche durante i cicli di loop nativi)
+    const seekBar = document.getElementById('seek-bar');
+    audioEl.addEventListener('timeupdate', () => {
+      if (audioEl.playbackRate !== state.playbackSpeed) {
+        audioEl.playbackRate = state.playbackSpeed;
+      }
+
+      if (!isNaN(audioEl.duration) && audioEl.duration > 0) {
+        const pct = (audioEl.currentTime / audioEl.duration) * 100;
+        seekBar.value = pct;
+        document.getElementById('time-current').textContent = formatTime(audioEl.currentTime);
+        document.getElementById('time-total').textContent = formatTime(audioEl.duration);
+
+        if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
+          try {
+            navigator.mediaSession.setPositionState({
+              duration: audioEl.duration,
+              playbackRate: state.playbackSpeed,
+              position: audioEl.currentTime
+            });
+          } catch (e) {}
+        }
+      }
+    });
+
+    seekBar.addEventListener('input', () => {
+      if (!isNaN(audioEl.duration) && audioEl.duration > 0) {
+        audioEl.currentTime = (seekBar.value / 100) * audioEl.duration;
+      }
+    });
+
+    // Controllo Volume
+    const volumeBar = document.getElementById('volume-bar');
+    volumeBar.addEventListener('input', () => {
+      audioEl.volume = volumeBar.value;
+      updateVolumeIcon();
+    });
+
+    function toggleMute() {
+      audioEl.muted = !audioEl.muted;
+      updateVolumeIcon();
+    }
+
+    function updateVolumeIcon() {
+      const icon = document.getElementById('icon-volume');
+      if (audioEl.muted || audioEl.volume === 0) {
+        icon.setAttribute('data-lucide', 'volume-x');
+      } else if (audioEl.volume < 0.5) {
+        icon.setAttribute('data-lucide', 'volume-1');
+      } else {
+        icon.setAttribute('data-lucide', 'volume-2');
+      }
+      lucide.createIcons();
+    }
+
+    function updatePlayPauseButton() {
+      const icon = document.getElementById('icon-play-pause');
+      const disc = document.getElementById('player-disc');
+      if (state.isPlaying) {
+        icon.setAttribute('data-lucide', 'pause');
+        icon.classList.remove('ml-0.5');
+        disc.classList.add('border-orange-300', 'bg-orange-50');
+      } else {
+        icon.setAttribute('data-lucide', 'play');
+        icon.classList.add('ml-0.5');
+        disc.classList.remove('border-orange-300', 'bg-orange-50');
+      }
+      lucide.createIcons();
+    }
+
+    function updatePlayerUI(track) {
+      const folder = state.folders.find(f => f.id === track.folderId);
+      document.getElementById('player-track-title').textContent = track.name;
+      document.getElementById('player-folder-name').textContent = folder ? `Cartella: ${folder.name}` : 'LoopFlow';
+      document.getElementById('time-total').textContent = formatTime(track.duration || 0);
+    }
+
+    /**
+     * 8. MEDIA SESSION API (CONTROLLI SCHERMATA DI BLOCCO & NOTIFICHE)
+     */
+    function updateMediaSession(track) {
+      if (!('mediaSession' in navigator)) return;
+
+      const folder = state.folders.find(f => f.id === track.folderId);
+      const folderName = folder ? folder.name : 'LoopFlow';
+      const artworkUrl = generateArtworkDataUrl(track.name, folderName);
+
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.name,
+        artist: folderName,
+        album: 'LoopFlow Audio',
+        artwork: [
+          { src: artworkUrl, sizes: '512x512', type: 'image/png' }
+        ]
+      });
+
+      navigator.mediaSession.setActionHandler('play', () => {
+        applyPlaybackSpeed();
+        audioEl.play();
+      });
+      navigator.mediaSession.setActionHandler('pause', () => audioEl.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', () => playPrevious());
+      navigator.mediaSession.setActionHandler('nexttrack', () => playNext());
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (details.seekTime !== undefined) {
+          audioEl.currentTime = details.seekTime;
+        }
+      });
+    }
+
+    function generateArtworkDataUrl(title, subtitle) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, 512, 512);
+      grad.addColorStop(0, '#fff7ed');
+      grad.addColorStop(1, '#ffedd5');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 512);
+
+      ctx.beginPath();
+      ctx.arc(256, 210, 90, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ea580c';
+      ctx.lineWidth = 14;
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(title.substring(0, 22), 256, 370);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '24px sans-serif';
+      ctx.fillText(subtitle.substring(0, 26), 256, 415);
+
+      return canvas.toDataURL('image/png');
+    }
+
+    /**
+     * 9. SLEEP TIMER (SPEGNIMENTO AUTOMATICO A SCHERMO SPENTO)
+     */
+    function openSleepModal() {
+      document.getElementById('modal-sleep').classList.remove('hidden');
+    }
+
+    function setSleepTimer(minutes) {
+      clearTimeout(state.sleepTimerId);
+      clearInterval(state.sleepIntervalDisplay);
+      const label = document.getElementById('sleep-timer-label');
+
+      if (minutes <= 0) {
+        state.sleepEndTime = null;
+        label.textContent = 'Timer';
+        closeModal('modal-sleep');
+        showToast("Sleep timer disattivato");
+        return;
+      }
+
+      state.sleepEndTime = Date.now() + minutes * 60 * 1000;
+      closeModal('modal-sleep');
+      showToast(`Pausa automatica tra ${minutes} minuti`);
+
+      const updateTimerDisplay = () => {
+        const remainingMs = state.sleepEndTime - Date.now();
+        if (remainingMs <= 0) {
+          clearInterval(state.sleepIntervalDisplay);
+          audioEl.pause();
+          label.textContent = 'Timer';
+          showToast("Sleep timer scaduto: audio in pausa");
+        } else {
+          const mins = Math.ceil(remainingMs / 60000);
+          label.textContent = `${mins}m`;
+        }
+      };
+
+      updateTimerDisplay();
+      state.sleepIntervalDisplay = setInterval(updateTimerDisplay, 10000);
+    }
+
+    /**
+     * 10. MODALI CRUD CARTELLE E TRACCE + GOOGLE DRIVE
+     */
+    function openFolderModal(mode) {
+      state.modalMode = mode;
+      const modal = document.getElementById('modal-folder');
+      const title = document.getElementById('modal-folder-title');
+      const input = document.getElementById('input-folder-name');
+
+      if (mode === 'create') {
+        title.textContent = 'Nuova Cartella';
+        input.value = '';
+      } else {
+        const current = state.folders.find(f => f.id === state.activeFolderId);
+        title.textContent = 'Rinomina Cartella';
+        input.value = current ? current.name : '';
+      }
+
+      modal.classList.remove('hidden');
+      setTimeout(() => input.focus(), 50);
+    }
+
+    async function saveFolderModal() {
+      const input = document.getElementById('input-folder-name');
+      const name = input.value.trim();
+      if (!name) return;
+
+      if (state.modalMode === 'create') {
+        const newFolder = {
+          id: 'folder_' + Date.now(),
+          name: name,
+          createdAt: Date.now()
+        };
+        await dbPut('folders', newFolder);
+        state.activeFolderId = newFolder.id;
+        showToast(`Cartella "${name}" creata`);
+      } else {
+        const current = state.folders.find(f => f.id === state.activeFolderId);
+        if (current) {
+          current.name = name;
+          await dbPut('folders', current);
+          showToast("Cartella rinominata");
+        }
+      }
+
+      closeModal('modal-folder');
+      await loadFolders();
+    }
+
+    function confirmDeleteFolder() {
+      if (state.folders.length <= 1) return;
+      const current = state.folders.find(f => f.id === state.activeFolderId);
+      if (!current) return;
+
+      openConfirmModal(
+        `Eliminare "${current.name}"?`,
+        "Verranno eliminati anche tutti i file audio contenuti in questa cartella.",
+        async () => {
+          const tracks = await dbGetTracksByFolder(current.id);
+          for (const t of tracks) {
+            await dbDelete('tracks', t.id);
+          }
+          await dbDelete('folders', current.id);
+
+          if (state.playingFolderId === current.id) {
+            audioEl.pause();
+            state.playingTrackId = null;
+          }
+
+          state.activeFolderId = null;
+          await loadFolders();
+          showToast("Cartella eliminata");
+        }
+      );
+    }
+
+    function openRenameTrackModal(trackId, currentName) {
+      state.trackToRenameId = trackId;
+      const input = document.getElementById('input-track-name');
+      input.value = currentName;
+      document.getElementById('modal-rename-track').classList.remove('hidden');
+      setTimeout(() => input.focus(), 50);
+    }
+
+    async function saveTrackRename() {
+      const newName = document.getElementById('input-track-name').value.trim();
+      if (!newName || !state.trackToRenameId) return;
+
+      const track = state.tracks.find(t => t.id === state.trackToRenameId);
+      if (track) {
+        track.name = newName;
+        await dbPut('tracks', track);
+        if (state.playingTrackId === track.id) {
+          updatePlayerUI(track);
+          updateMediaSession(track);
+        }
+        await loadTracksForActiveFolder();
+        showToast("Audio rinominato");
+      }
+
+      closeModal('modal-rename-track');
+    }
+
+    function confirmDeleteTrack(trackId, trackName) {
+      openConfirmModal(
+        `Eliminare "${trackName}"?`,
+        "Il file audio verrà rimosso definitivamente da questa cartella.",
+        async () => {
+          await dbDelete('tracks', trackId);
+          if (state.playingTrackId === trackId) {
+            audioEl.pause();
+            state.playingTrackId = null;
+            document.getElementById('player-track-title').textContent = 'Nessun audio selezionato';
+          }
+          await loadTracksForActiveFolder();
+          showToast("Audio eliminato");
+        }
+      );
+    }
+
+    function openConfirmModal(title, desc, onConfirm) {
+      document.getElementById('modal-confirm-title').textContent = title;
+      document.getElementById('modal-confirm-desc').textContent = desc;
+      const btn = document.getElementById('btn-confirm-action');
+      btn.onclick = async () => {
+        await onConfirm();
+        closeModal('modal-confirm');
+      };
+      document.getElementById('modal-confirm').classList.remove('hidden');
+    }
+
+    function openDriveModal() {
+      document.getElementById('input-drive-title').value = '';
+      document.getElementById('input-drive-url').value = '';
+      document.getElementById('modal-drive').classList.remove('hidden');
+    }
+
+    async function importFromDriveLink() {
+      const urlInput = document.getElementById('input-drive-url').value.trim();
+      const titleInput = document.getElementById('input-drive-title').value.trim();
+
+      if (!urlInput) {
+        showToast("Incolla un link valido di Google Drive");
+        return;
+      }
+
+      let fileId = null;
+      const matchPath = urlInput.match(/\/d\/([a-zA-Z0-9_-]+)/);
+      const matchQuery = urlInput.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+
+      if (matchPath && matchPath[1]) fileId = matchPath[1];
+      else if (matchQuery && matchQuery[1]) fileId = matchQuery[1];
+
+      if (!fileId) {
+        showToast("Link Google Drive non riconosciuto");
+        return;
+      }
+
+      const directDownloadUrl = `https://drive.google.com/uc?export=download&id=${fileId}`;
+      const trackTitle = titleInput || `Audio Drive (${fileId.substring(0, 6)})`;
+
+      closeModal('modal-drive');
+      const progressEl = document.getElementById('upload-progress');
+      const progressText = document.getElementById('upload-progress-text');
+      progressEl.classList.remove('hidden');
+      progressText.textContent = `Connessione a Google Drive per "${trackTitle}"...`;
+
+      try {
+        const response = await fetch(directDownloadUrl);
+        if (!response.ok) throw new Error("Risposta non valida da Drive");
+        const blob = await response.blob();
+
+        if (blob.type.includes('text/html')) {
+          throw new Error("File protetto o troppo grande per il download diretto");
+        }
+
+        const duration = await getAudioDuration(blob);
+        const trackObj = {
+          id: 'track_drive_' + Date.now(),
+          folderId: state.activeFolderId,
+          name: trackTitle,
+          duration: duration,
+          blob: blob,
+          createdAt: Date.now()
+        };
+
+        await dbPut('tracks', trackObj);
+        await loadTracksForActiveFolder();
+        applyPlaybackSpeed();
+        showToast("Audio scaricato da Drive e salvato offline!");
+      } catch (err) {
+        const trackObj = {
+          id: 'track_drive_stream_' + Date.now(),
+          folderId: state.activeFolderId,
+          name: `${trackTitle} (Cloud)`,
+          duration: 0,
+          remoteUrl: directDownloadUrl,
+          createdAt: Date.now()
+        };
+
+        await dbPut('tracks', trackObj);
+        await loadTracksForActiveFolder();
+        applyPlaybackSpeed();
+        showToast("Collegamento Drive aggiunto alla cartella!");
+      } finally {
+        progressEl.classList.add('hidden');
+      }
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    document.getElementById('input-folder-name').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') saveFolderModal();
+    });
+    document.getElementById('input-track-name').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') saveTrackRename();
+    });
+
+    /**
+     * 11. UTILITY
+     */
+    function formatTime(sec) {
+      if (!sec || isNaN(sec)) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    function escapeHTML(str) {
+      return str.replace(/[&<>'"]/g, tag => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+      }[tag]));
+    }
+
+    function escapeAttr(str) {
+      return str.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    }
+
+    let toastTimeout;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      toast.classList.remove('opacity-0');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('opacity-0');
+      }, 2800);
+    }
+
+    // Avvio Applicazione
+    window.addEventListener('DOMContentLoaded', async () => {
+      lucide.createIcons();
+      initSpeedControls();
+      await initDB();
+      await seedInitialDataIfEmpty();
+      await loadFolders();
+    });
+  </script>
+</body>
+</html>
